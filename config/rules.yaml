@@ -1,0 +1,113 @@
+# Trading rules and parameters. Numbers and switches live here; the agent's
+# character and reasoning live in persona.md. Unknown keys are rejected on load,
+# so a typo in a limit fails loudly instead of silently using a default.
+#
+# Times are IST (HH:MM). Fractions: 0.01 = 1%.
+
+capital:
+  starting: 100000          # paper capital in Rs; set to the real amount before live
+
+risk:
+  per_trade_pct: 0.01       # max loss per trade, as a fraction of capital
+  max_daily_loss_pct: 0.03  # halt for the day and square off at this loss
+  max_open_positions: 5
+  max_position_notional_pct: 0.30   # largest single position, fraction of capital
+  max_total_notional_pct: 1.00      # gross exposure cap, fraction of capital
+  min_stop_pct: 0.002       # reject stops tighter than this (noise)
+  # Multi-day guard: refuses to START a new day once any of these trips, until you pass --override-guard.
+  max_drawdown_pct: 0.10    # peak-to-trough of recorded P&L, as a fraction of starting capital
+  max_5day_loss_pct: 0.05   # net loss over the last 5 recorded days
+  max_losing_streak_days: 5 # consecutive net-losing days
+
+schedule:
+  premarket_stage1: "08:30"  # news + volatility shortlist
+  premarket_stage2: "09:08"  # re-rank after the pre-open price forms
+  entry_cutoff: "14:30"      # no new entries after this
+  square_off: "15:05"        # flatten everything. Continuous trading in F&O stocks ends at 15:15 since
+                             # 2026-08-03 (closing auction after); sources not NSE's own circular: verify
+  market_close: "15:30"
+
+costs:                       # NSE equity intraday (MIS); verify against the broker's calculator
+  brokerage_pct: 0.0003
+  brokerage_cap: 20.0
+  stt_sell_pct: 0.00025
+  exchange_txn_pct: 0.0000297
+  sebi_pct: 0.000001
+  stamp_buy_pct: 0.00003
+  gst_pct: 0.18
+  slippage_pct: 0.0005       # adverse fill slippage per side
+
+data:
+  candle_interval: 5minute   # minute, 3minute, 5minute, 10minute, 15minute, 30minute, 60minute
+  universe_file: null        # null = bundled Nifty 50 list; or a path to a symbol,name CSV
+  stale_after_s: 480         # no candles for this long during the session: stop opening NEW trades, alert
+  flatten_after_s: 900       # ...and for this long: close everything and stay out for the day
+  tick_stale_s: 20           # with --ticks, a silent WebSocket this long also counts as stale
+
+strategies:
+  orb:                       # opening range breakout; no edge found in the first backtest
+    enabled: false
+    range_candles: 3         # opening range = first N candles
+    rr: 2.0                  # target = rr x stop distance
+    last_entry: "13:00"
+  ema_rsi:                   # EMA crossover confirmed by RSI, ATR-based stop
+    enabled: true
+    fast: 9                  # fast EMA period (candles)
+    slow: 21                 # slow EMA period
+    rsi_period: 14
+    rsi_long_min: 50         # long only if RSI is in [long_min, long_max]: bullish, not overbought
+    rsi_long_max: 70
+    rsi_short_min: 30        # short only if RSI is in [short_min, short_max]
+    rsi_short_max: 50
+    atr_period: 14
+    atr_mult: 2.0            # stop distance = atr_mult x ATR
+    rr: 2.0                  # target = rr x stop distance
+    first_entry: "09:45"
+    last_entry: "13:30"
+    max_trades_per_symbol: 2 # per day
+
+filters:                     # confirmation gates applied to every active strategy
+  volume:
+    enabled: true
+    rvol_min: 1.5            # signal bar volume >= this x the average of the SAME bar over prior days
+    rvol_lookback_days: 10
+    rvol_min_days: 5         # need at least this many prior days, else the signal is skipped
+    surge_min: 0             # signal bar volume >= this x the previous N bars; 0 = off
+    surge_bars: 20
+  vwap:
+    side_filter: true        # longs only above VWAP, shorts only below
+
+option_chain:                # live context only; NOT backtestable (no historical chain data)
+  enabled: true              # fetch + record each final candidate's chain and show its lean. Failures are
+                             # logged and skipped. Does NOT affect trades unless veto_against_bias is true.
+  underlying_for_stocks: true   # use each stock's own F&O chain
+  expiry: nearest
+  strike_window_pct: 0.10    # only strikes within +-10% of spot
+  pcr_bullish: 1.2           # put/call OI ratio above this leans bullish (puts = support)
+  pcr_bearish: 0.7           # below this leans bearish
+  min_total_oi: 50000        # ignore thin chains
+  record_snapshots: true     # save the chain to runs/ so it can be validated later
+  veto_against_bias: false   # if true, block entries that fight the chain lean. Leave off until validated
+
+premarket:
+  stage1_candidates: 25
+  final_candidates: 8
+  min_price: 100.0           # skip low-priced stocks
+  atr_period: 14
+  news_lookback_hours: 18
+  weights_stage1:
+    atr: 0.6
+    news: 0.4
+  weights_stage2:
+    atr: 0.35
+    news: 0.25
+    gap: 0.40
+  gap_saturation: 0.03       # a gap this large earns the full gap score
+  bias_gap_min: 0.005        # smaller gaps give no long/short hint
+  llm:
+    model: claude-haiku-5-5
+    max_headlines: 80
+
+live_safety:               # --confirm-live on the command line is also always required
+  require_env: NSE_TRADER_LIVE   # this environment variable must equal "1" for live orders
+  halt_on_position_mismatch: true

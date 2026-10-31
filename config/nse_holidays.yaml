@@ -1,0 +1,16 @@
+# NSE equity trading holidays. Weekends are handled in code.
+#
+# SOURCE: third-party listings (Groww, Bajaj, ProfitMart and others) checked 2026-10-26.
+# This is NOT NSE's own circular: verify at nseindia.com -> Resources -> Exchange
+# Communication -> Holidays before relying on it, and extend it each year.
+#
+# Dates outside [valid_from, valid_to] are reported as "unknown": the runner then
+# treats weekdays as open but warns, and also aborts if no fresh candles arrive.
+valid_from: 2026-10-26
+valid_to: 2026-12-31
+holidays:
+  2026-11-10: Diwali Balipratipada
+  2026-11-24: Prakash Gurpurb Sri Guru Nanak Dev
+  2026-12-25: Christmas
+# 2026-11-08 (Sunday): Diwali Laxmi Pujan Muhurat session. A special evening session,
+# deliberately not traded by this system.
